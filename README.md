@@ -6,8 +6,8 @@ Compilers, effect systems, Nix, and whatever I fell into this week.
 
 <a href="https://berean.faith"><img width="150" height="30" alt="berean.faith" src="https://github.com/user-attachments/assets/707665b9-244d-462c-87f8-ff5e26bc4dcd" /></a>
 [![oeiuwq.com](https://img.shields.io/badge/oeiuwq.com-2b3137?style=for-the-badge&logo=webtrees)](https://oeiuwq.com)
+[![denful.dev](https://img.shields.io/badge/denful-nix-blue?style=for-the-badge&labelColor=white)](https://denful.dev)
 [![Sponsor @vic](https://img.shields.io/badge/Sponsor_me-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/vic)
-&nbsp;
 [![CV](https://img.shields.io/badge/CV-25%2B_years-2b3137?style=for-the-badge&logo=github)](https://portfolio.oeiuwq.com)
 
 <sub>Writing open source since 1999 · GitHub user #331 · Mexico City 🇲🇽</sub>
