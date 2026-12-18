@@ -16,7 +16,7 @@ Compilers, effect systems, Nix, and whatever I fell into this week.
 
 ---
 
-
+<a href="https://sennavei.oeiuwq.com"><small>sennavei</small></a> •
 <a href="https://zura.oeiuwq.com"><small>zura</small></a> •
 <a href="https://invernadero.intier.net/vic/"><small>invernadero/~vic</small></a> •
 <a href="https://github.com/repos?q=owner%3Avic+sort%3Aupdated"><small>repositories</small></a> •
@@ -25,7 +25,7 @@ Compilers, effect systems, Nix, and whatever I fell into this week.
 <a href="https://github.com/orgs/denful/repositories"><small>denful projects</small></a> 
 
 
-## Random things that bring me joy to build:
+## Nerdy things that bring me joy:
 
 <table>
 <tr>
