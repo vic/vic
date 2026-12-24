@@ -46,7 +46,6 @@
               PasswordAuthentication no
               KbdInteractiveAuthentication no
               ChallengeResponseAuthentication no
-              UsePAM no
               PermitRootLogin no
               AllowUsers ''${SSHD_USER}
               AllowTcpForwarding yes
