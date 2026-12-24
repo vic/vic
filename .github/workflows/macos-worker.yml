@@ -1,0 +1,168 @@
+name: macos-nix-ssh-worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner label"
+        required: false
+        default: "macos-15"
+        type: choice
+        options:
+          - macos-15
+          - macos-14
+          - macos-13
+      ref:
+        description: "Branch containing flake.nix"
+        required: false
+        default: "gha"
+        type: string
+      duration_minutes:
+        description: "Max session duration in minutes (GHA cap is 360)"
+        required: false
+        default: "120"
+        type: string
+      gh_user:
+        description: "GitHub username whose public SSH keys authorize access"
+        required: false
+        default: "vic"
+        type: string
+      ccgem_port:
+        description: "Local ccgem API port to reverse-forward from your machine"
+        required: false
+        default: "8788"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 350
+    env:
+      HAS_TS: ${{ secrets.TS_AUTHKEY != '' }}
+
+    steps:
+      - name: Checkout gha branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Connect Tailscale (when TS_AUTHKEY secret is set)
+        if: ${{ env.HAS_TS == 'true' }}
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          hostname: gha-${{ inputs.runner }}-${{ github.run_id }}
+          args: --ssh=false
+
+      - name: Start key-only sshd and hold session
+        env:
+          GH_USER: ${{ inputs.gh_user }}
+          DURATION_MIN: ${{ inputs.duration_minutes }}
+          CCGEM_PORT: ${{ inputs.ccgem_port }}
+        run: |
+          set -euo pipefail
+          nix develop -c bash -euo pipefail -c '
+            PORT=2222
+            LISTEN_ADDR="127.0.0.1"
+            TS_HOST=""
+            if [ "${HAS_TS:-false}" = "true" ] && command -v tailscale >/dev/null 2>&1; then
+              TS_IP=$(tailscale ip -4 | head -n 1 || true)
+              TS_HOST=$(tailscale status --json | jq -r ".Self.DNSName // empty" | sed "s/\.$//")
+              [ -n "$TS_IP" ] && LISTEN_ADDR="$TS_IP"
+            fi
+
+            rm -f /tmp/stop-worker /tmp/bore.log /tmp/sshd.log
+            start-sshd "$GH_USER" "$PORT" "$LISTEN_ADDR" > /tmp/sshd.log 2>&1 &
+            SSHD_PID=$!
+
+            for _ in $(seq 1 20); do
+              if grep -q "SSHD_READY" /tmp/sshd.log 2>/dev/null; then
+                break
+              fi
+              sleep 0.5
+            done
+            cat /tmp/sshd.log
+
+            if ! kill -0 "$SSHD_PID" 2>/dev/null; then
+              echo "ERROR: sshd failed to start" >&2
+              exit 1
+            fi
+
+            BORE_PID=""
+            if [ "$LISTEN_ADDR" != "127.0.0.1" ]; then
+              HOST="${TS_HOST:-$LISTEN_ADDR}"
+              RPORT="$PORT"
+              echo "=================================================================="
+              echo "WORKER READY via Tailscale (${{ inputs.runner }}, user=$(id -un), max ${DURATION_MIN}m)"
+              echo "Connect with ccgem reverse tunnel:"
+              echo "  ssh -o StrictHostKeyChecking=accept-new -p ${RPORT} -R ${CCGEM_PORT}:127.0.0.1:${CCGEM_PORT} $(id -un)@${HOST}"
+              echo ""
+              echo "Stop early from inside SSH with:"
+              echo "  touch /tmp/stop-worker"
+              echo "=================================================================="
+            else
+              echo "TS_AUTHKEY not set; falling back to bore.pub reverse tunnel..."
+              bore local "$PORT" --to bore.pub > /tmp/bore.log 2>&1 &
+              BORE_PID=$!
+
+              ENDPOINT=""
+              for _ in $(seq 1 40); do
+                ENDPOINT=$(grep -oE "bore\.pub:[0-9]+" /tmp/bore.log | head -n 1 || true)
+                if [ -n "$ENDPOINT" ]; then
+                  break
+                fi
+                sleep 0.5
+              done
+
+              if [ -z "$ENDPOINT" ]; then
+                cat /tmp/bore.log
+                echo "ERROR: bore tunnel failed to expose port $PORT" >&2
+                exit 1
+              fi
+
+              HOST="${ENDPOINT%:*}"
+              RPORT="${ENDPOINT#*:}"
+              echo "=================================================================="
+              echo "WORKER READY via bore.pub fallback (${{ inputs.runner }}, user=$(id -un), max ${DURATION_MIN}m)"
+              echo "Connect with ccgem reverse tunnel:"
+              echo "  ssh -o StrictHostKeyChecking=accept-new -p ${RPORT} -R ${CCGEM_PORT}:127.0.0.1:${CCGEM_PORT} $(id -un)@${HOST}"
+              echo ""
+              echo "Stop early from inside SSH with:"
+              echo "  touch /tmp/stop-worker"
+              echo "=================================================================="
+            fi
+
+            END_TS=$(( $(date +%s) + DURATION_MIN * 60 ))
+            while [ "$(date +%s)" -lt "$END_TS" ]; do
+              if [ -f /tmp/stop-worker ]; then
+                echo "Stop signal received (/tmp/stop-worker)."
+                break
+              fi
+              if ! kill -0 "$SSHD_PID" 2>/dev/null; then
+                echo "sshd exited unexpectedly."
+                cat /tmp/sshd.log || true
+                break
+              fi
+              if [ -n "$BORE_PID" ] && ! kill -0 "$BORE_PID" 2>/dev/null; then
+                echo "bore exited unexpectedly."
+                cat /tmp/bore.log || true
+                break
+              fi
+              sleep 10
+            done
+
+            [ -n "$BORE_PID" ] && kill "$BORE_PID" 2>/dev/null || true
+            kill "$SSHD_PID" 2>/dev/null || true
+          '
+
+      - name: Cleanup
+        if: always()
+        run: |
+          pkill -f "bore local" 2>/dev/null || true
+          pkill -f "gha-sshd/sshd_config" 2>/dev/null || true
