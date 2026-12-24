@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: "macOS runner label"
+        description: "macOS arm64 runner label"
         required: false
-        default: "macos-15"
+        default: "macos-latest"
         type: choice
         options:
+          - macos-latest
+          - macos-26
           - macos-15
-          - macos-14
-          - macos-13
       ref:
         description: "Branch containing flake.nix"
         required: false
